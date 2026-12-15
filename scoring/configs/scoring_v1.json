@@ -1,0 +1,46 @@
+{
+  "version": "v1",
+  "sectors": {
+    "b2b_saas": {
+      "weights": {"gross_margin": 20, "runway": 20, "traction": 35, "ip_moat": 0, "capital_efficiency": 25},
+      "gross_margin_pct": {"floor": 50, "target": 80},
+      "runway_months": {"floor": 3, "target": 18},
+      "growth_yoy_pct": {"floor": 20, "target": 75},
+      "burn_multiple": {"floor": 3, "target": 1}
+    },
+    "ev_cleantech": {
+      "weights": {"gross_margin": 25, "runway": 30, "traction": 20, "ip_moat": 15, "capital_efficiency": 10},
+      "gross_margin_pct": {"floor": 0, "target": 25},
+      "runway_months": {"floor": 3, "target": 24},
+      "growth_yoy_pct": {"floor": 15, "target": 50},
+      "burn_multiple": {"floor": 4, "target": 1.5}
+    },
+    "deeptech_hardware": {
+      "weights": {"gross_margin": 10, "runway": 30, "traction": 10, "ip_moat": 40, "capital_efficiency": 10},
+      "gross_margin_pct": {"floor": 20, "target": 50},
+      "runway_months": {"floor": 3, "target": 24},
+      "growth_yoy_pct": {"floor": 5, "target": 30},
+      "burn_multiple": {"floor": 4, "target": 1.5}
+    },
+    "consumer_food": {
+      "weights": {"gross_margin": 35, "runway": 20, "traction": 25, "ip_moat": 0, "capital_efficiency": 20},
+      "gross_margin_pct": {"floor": 20, "target": 45},
+      "runway_months": {"floor": 3, "target": 18},
+      "growth_yoy_pct": {"floor": 15, "target": 40},
+      "burn_multiple": {"floor": 4, "target": 1.5}
+    }
+  },
+  "traction_mix": {"revenue_growth": 1.0},
+  "ip_scores": {"none": 0.0, "proprietary_tech": 0.4, "patent_pending": 0.7, "patent_granted": 1.0},
+  "flag_thresholds": {
+    "runway_critical_months": 6,
+    "runway_warning_months": 12,
+    "high_burn_multiple": 3,
+    "high_burn_revenue_multiple": 3,
+    "min_ltv_to_cac": 1
+  },
+  "knockout_caps": [
+    {"min_critical_flags": 1, "cap": 60},
+    {"min_critical_flags": 2, "cap": 40}
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "version": "v2",
+  "band_curve": {"floor": 0.2, "target": 0.85},
+  "sectors": {
+    "b2b_saas": {
+      "weights": {"gross_margin": 20, "runway": 20, "traction": 35, "ip_moat": 0, "capital_efficiency": 25, "stage": 0},
+      "pre_revenue_weights": {"runway": 50, "ip_moat": 0, "stage": 50},
+      "gross_margin_pct": {"floor": 50, "target": 80, "excellent": 90},
+      "runway_months": {"floor": 3, "target": 18, "excellent": 30},
+      "growth_yoy_pct": {"floor": 20, "target": 75, "excellent": 150},
+      "growth_mom_pct": {"floor": 1, "target": 5, "excellent": 10},
+      "burn_multiple": {"floor": 3, "target": 1, "excellent": 0.5}
+    },
+    "ev_cleantech": {
+      "weights": {"gross_margin": 25, "runway": 30, "traction": 20, "ip_moat": 15, "capital_efficiency": 10, "stage": 0},
+      "pre_revenue_weights": {"runway": 45, "ip_moat": 30, "stage": 25},
+      "gross_margin_pct": {"floor": 0, "target": 25, "excellent": 40},
+      "runway_months": {"floor": 3, "target": 24, "excellent": 36},
+      "growth_yoy_pct": {"floor": 15, "target": 50, "excellent": 100},
+      "growth_mom_pct": {"floor": 1, "target": 4, "excellent": 8},
+      "burn_multiple": {"floor": 4, "target": 1.5, "excellent": 0.75}
+    },
+    "deeptech_hardware": {
+      "weights": {"gross_margin": 10, "runway": 30, "traction": 10, "ip_moat": 40, "capital_efficiency": 10, "stage": 0},
+      "pre_revenue_weights": {"runway": 35, "ip_moat": 50, "stage": 15},
+      "gross_margin_pct": {"floor": 20, "target": 50, "excellent": 70},
+      "runway_months": {"floor": 3, "target": 24, "excellent": 36},
+      "growth_yoy_pct": {"floor": 5, "target": 30, "excellent": 80},
+      "growth_mom_pct": {"floor": 0.5, "target": 3, "excellent": 6},
+      "burn_multiple": {"floor": 4, "target": 1.5, "excellent": 0.75}
+    },
+    "consumer_food": {
+      "weights": {"gross_margin": 35, "runway": 20, "traction": 25, "ip_moat": 0, "capital_efficiency": 20, "stage": 0},
+      "pre_revenue_weights": {"runway": 50, "ip_moat": 0, "stage": 50},
+      "gross_margin_pct": {"floor": 20, "target": 45, "excellent": 60},
+      "runway_months": {"floor": 3, "target": 18, "excellent": 30},
+      "growth_yoy_pct": {"floor": 15, "target": 40, "excellent": 80},
+      "growth_mom_pct": {"floor": 1, "target": 3, "excellent": 6},
+      "burn_multiple": {"floor": 4, "target": 1.5, "excellent": 0.75}
+    }
+  },
+  "traction_mix": {"growth_yoy": 0.5, "growth_mom": 0.3, "ltv_to_cac": 0.2},
+  "ltv_to_cac": {"floor": 1, "target": 3, "excellent": 5},
+  "ip_scores": {"none": 0.0, "proprietary_tech": 0.4, "patent_pending": 0.7, "patent_granted": 1.0},
+  "stage_scores": {"pre_revenue": 0.3, "pilot": 0.6, "scaling": 1.0},
+  "flag_thresholds": {
+    "runway_critical_months": 6,
+    "runway_warning_months": 12,
+    "high_burn_multiple": 3,
+    "high_burn_revenue_multiple": 3,
+    "min_ltv_to_cac": 1
+  },
+  "knockout_caps": [
+    {"min_critical_flags": 1, "cap": 60},
+    {"min_critical_flags": 2, "cap": 40}
+  ]
+}

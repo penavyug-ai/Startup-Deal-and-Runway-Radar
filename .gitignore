@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Test and tool caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local SQLite database. The app rebuilds it from data/seed on first run.
+data/*.db
+data/*.db-journal
+
+# Streamlit secrets, such as a future Postgres URL
+.streamlit/secrets.toml
+
+# Editor, OS and local assistant settings
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Knowledge graph
+graphify-out/
