@@ -2,7 +2,7 @@
 
 A Streamlit app that scores startups from 0 to 100, tags red flags, compares startups side by side, and projects each startup's cash month by month.
 
-The scoring is deterministic Python with sector-specific weights. It uses no ML and no paid APIs. The design is in [docs/scoring_module_design.md](docs/scoring_module_design.md).
+The scoring is deterministic Python with sector-specific weights.
 
 ## Features
 
