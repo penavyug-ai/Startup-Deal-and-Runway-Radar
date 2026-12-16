@@ -18,6 +18,7 @@ data/scores.md
 .streamlit/secrets.toml
 
 # Editor, OS and local assistant settings
+.agents/skills/
 .claude/
 .vscode/
 .idea/
