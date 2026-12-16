@@ -42,12 +42,12 @@ Shape A wins on three counts.
 | `monthly_opex` | real | Optional |
 | `ip_status` | enum | Optional. `none`, `proprietary_tech`, `patent_pending`, `patent_granted` |
 | `capex_next_12m` | real | Optional |
-| `commercial_stage` | enum | Optional. `pre_revenue`, `pilot`, `scaling` |
+| `commercial_stage` | enum | Optional. `seed`, `series_a` |
 | `cac`, `ltv` | real | Optional |
 | `source` | enum | `seed`, `form`, or `csv` |
 | `created_at`, `updated_at` | timestamp | |
 
-Money is stored as plain real numbers with no currency, so decimals are allowed. A null metric means "not provided". The scoring module turns a null into a 0 sub-score and the Incomplete Data flag.
+Money is stored as plain real numbers with no currency, so decimals are allowed. A null metric means "not provided". The scoring module gives a startup with a null metric a score range, from 0 for that component to full points, and the Needs Data flag. Saving a startup under a stored name merges it: only non-null fields replace stored values.
 
 ## Table `score_log`
 

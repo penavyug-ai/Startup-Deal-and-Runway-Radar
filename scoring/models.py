@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
@@ -22,9 +23,8 @@ class IPStatus(StrEnum):
 
 
 class Stage(StrEnum):
-	PRE_REVENUE = "pre_revenue"
-	PILOT = "pilot"
-	SCALING = "scaling"
+	SEED = "seed"
+	SERIES_A = "series_a"
 
 
 class Component(StrEnum):
@@ -33,13 +33,13 @@ class Component(StrEnum):
 	TRACTION = "traction"
 	IP_MOAT = "ip_moat"
 	CAPITAL_EFFICIENCY = "capital_efficiency"
-	STAGE = "stage"
 
 
 class Severity(StrEnum):
 	CRITICAL = "critical"
 	WARNING = "warning"
 	INFO = "info"
+	POSITIVE = "positive"
 
 
 @dataclass(frozen=True)
@@ -67,6 +67,15 @@ def _enum(kind: type[StrEnum]):
 	return lambda v: kind(str(v).strip().lower())
 
 
+# Older stage names and common spellings, read as the two current stages. app/db.py converts stored rows the same way.
+STAGE_ALIASES = {"pre_revenue": "seed", "pilot": "seed", "scaling": "series_a", "series a": "series_a", "series-a": "series_a"}
+
+
+def _stage(value) -> Stage:
+	text = str(value).strip().lower()
+	return Stage(STAGE_ALIASES.get(text, text))
+
+
 # Column name -> how to read it. Blank cells become None.
 CSV_COLUMNS = {
 	"cash_on_hand": float,
@@ -77,32 +86,78 @@ CSV_COLUMNS = {
 	"monthly_opex": float,
 	"ip_status": _enum(IPStatus),
 	"capex_next_12m": float,
-	"commercial_stage": _enum(Stage),
+	"commercial_stage": _stage,
 	"cac": float,
 	"ltv": float,
 	"as_of": lambda v: date.fromisoformat(str(v).strip()),  # YYYY-MM-DD
 }
 
 
+# Allowed range per number field, (lowest, highest). None means no limit on that side.
+INPUT_LIMITS: dict[str, tuple[float | None, float | None]] = {
+	"cash_on_hand": (0, None),
+	"monthly_revenue": (0, None),
+	"monthly_opex": (0, None),
+	"capex_next_12m": (0, None),
+	"cac": (0, None),
+	"ltv": (0, None),
+	"gross_margin": (-100, 100),
+	"revenue_growth_mom": (-100, 1000),
+	"revenue_growth_yoy": (-100, 10000),
+}
+
+
+def input_errors(s: StartupInput) -> list[str]:
+	"""Problems that make a startup unsafe to store: a blank name, or a number that is not finite or out of range."""
+	errors = [] if s.name.strip() else ["name is required"]
+	if s.as_of and s.as_of > date.today():
+		errors.append(f"as_of {s.as_of} is in the future")
+	for field, (low, high) in INPUT_LIMITS.items():
+		value = getattr(s, field)
+		if value is None:
+			continue
+		if not math.isfinite(value):
+			errors.append(f"{field} must be a finite number, not {value}")
+		elif (low is not None and value < low) or (high is not None and value > high):
+			errors.append(f"{field} is {value:g}, outside {low if low is not None else '-'} to {high if high is not None else 'no limit'}")
+	return errors
+
+
 def load_startups_csv(source) -> list[StartupInput]:
-	"""Read a CSV (path or uploaded file) with one startup per row. Column names match StartupInput fields."""
+	"""Read a CSV (path or uploaded file) with one startup per row. Column names match StartupInput fields.
+
+	Raises ValueError naming the file line of the first bad row.
+	"""
 	# Only truly blank cells are missing. By default pandas also turns "None" and "NA" into NaN.
-	df = pd.read_csv(source, encoding="utf-8-sig", keep_default_na=False, na_values=[""]).dropna(how="all")
+	# Blank lines are kept and dropped afterwards, so the index still maps to the file line.
+	df = pd.read_csv(
+		source,
+		encoding="utf-8-sig",
+		keep_default_na=False,
+		na_values=[""],
+		skip_blank_lines=False,
+		dtype=str,  # Every cell is cast by CSV_COLUMNS, so "nan" or "007" is never guessed by pandas.
+	).dropna(how="all")
 	df.columns = [c.strip().lower() for c in df.columns]
 
 	startups = []
 	for index, row in zip(df.index, df.to_dict("records")):
+		line = index + 2
 		if pd.isna(row.get("name")) or pd.isna(row.get("sector")):
-			raise ValueError(f"Line {index + 2}: name and sector are required")
-		values = {col: cast(v) for col, cast in CSV_COLUMNS.items() if not pd.isna(v := row.get(col))}
-		startups.append(
-			StartupInput(
+			raise ValueError(f"Line {line}: name and sector are required")
+		try:
+			values = {col: cast(v) for col, cast in CSV_COLUMNS.items() if not pd.isna(v := row.get(col))}
+			startup = StartupInput(
 				name=str(row["name"]).strip(),
 				sector=_enum(Sector)(row["sector"]),
 				description="" if pd.isna(row.get("description")) else str(row["description"]),
 				**values,
 			)
-		)
+		except ValueError as exc:
+			raise ValueError(f"Line {line}: {exc}") from exc
+		if errors := input_errors(startup):
+			raise ValueError(f"Line {line}: {'; '.join(errors)}")
+		startups.append(startup)
 	return startups
 
 
@@ -148,5 +203,6 @@ class ScoreResult:
 	raw_total: float
 	capped_total: float
 	cap_reason: str | None
+	score_high: float | None = None  # High end of the score range when inputs are missing. capped_total is the low end.
 
 ##def __init__(self, main):

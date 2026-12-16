@@ -10,6 +10,7 @@ from scoring.models import (
 	Severity,
 	Stage,
 	StartupInput,
+	input_errors,
 	load_startups_csv,
 )
 
@@ -26,6 +27,7 @@ __all__ = [
 	"Stage",
 	"StartupInput",
 	"load_config",
+	"input_errors",
 	"load_startups_csv",
 	"score_startup",
 ]

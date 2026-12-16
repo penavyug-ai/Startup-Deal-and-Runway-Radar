@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
-from scoring.models import Component, IPStatus, Sector, Stage
+from scoring.models import Component, IPStatus, Sector
 
 CONFIG_DIR = Path(__file__).parent / "configs"
 
@@ -56,7 +56,6 @@ class Band:
 @dataclass(frozen=True)
 class SectorConfig:
 	weights: dict[Component, float]
-	pre_revenue_weights: dict[Component, float]
 	gross_margin_pct: Band
 	runway_months: Band
 	growth_yoy_pct: Band
@@ -86,7 +85,6 @@ class ScoringConfig:
 	traction_mix: dict[str, float]
 	ltv_to_cac: Band
 	ip_scores: dict[IPStatus, float]
-	stage_scores: dict[Stage, float]
 	flag_thresholds: FlagThresholds
 	knockout_caps: tuple[KnockoutCap, ...]
 
@@ -128,7 +126,6 @@ def parse_config(raw: dict) -> ScoringConfig:
 			#validate_weights(weights)
 			sectors[sector] = SectorConfig(
 				weights=weights,
-				pre_revenue_weights=_weights(s["pre_revenue_weights"]),
 				gross_margin_pct=_band(s["gross_margin_pct"], curve),
 				runway_months=_band(s["runway_months"], curve),
 				growth_yoy_pct=_band(s["growth_yoy_pct"], curve),
@@ -152,7 +149,6 @@ def parse_config(raw: dict) -> ScoringConfig:
 			traction_mix=mix,
 			ltv_to_cac=_band(raw["ltv_to_cac"], curve),
 			ip_scores={status: float(raw["ip_scores"][status.value]) for status in IPStatus},
-			stage_scores={stage: float(raw["stage_scores"][stage.value]) for stage in Stage},
 			flag_thresholds=FlagThresholds(**{k: float(v) for k, v in raw["flag_thresholds"].items()}),
 			knockout_caps=caps,
 		)
@@ -161,7 +157,7 @@ def parse_config(raw: dict) -> ScoringConfig:
 
 
 @cache
-def load_config(version: str = "v2") -> ScoringConfig:
+def load_config(version: str = "v3") -> ScoringConfig:
 	path = CONFIG_DIR / f"scoring_{version}.json"
 	if not path.exists():
 		raise ConfigError(f"No scoring config named {path.name}")

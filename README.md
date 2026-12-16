@@ -46,18 +46,18 @@ One row per startup. Column names match the fields below, and a blank cell means
 | sector | Yes | b2b_saas, ev_cleantech, deeptech_hardware, or consumer_food |
 | description | No | Text |
 | cash_on_hand | Yes | Number |
-| monthly_revenue | Yes | Number. Enter 0 for a pre-revenue startup |
-| revenue_growth_mom | Yes, unless pre-revenue | Percent |
-| revenue_growth_yoy | Yes, unless pre-revenue | Percent |
-| gross_margin | Yes, unless pre-revenue | Percent |
+| monthly_revenue | Yes | Number. Enter 0 for a startup with no revenue |
+| revenue_growth_mom | Yes, unless revenue is 0 | Percent |
+| revenue_growth_yoy | Yes, unless revenue is 0 | Percent |
+| gross_margin | Yes, unless revenue is 0 | Percent |
 | monthly_opex | Yes | Number |
 | ip_status | Yes | none, proprietary_tech, patent_pending, or patent_granted |
 | capex_next_12m | Yes | Number |
-| commercial_stage | Yes | pre_revenue, pilot, or scaling |
-| cac, ltv | No | Number |
+| commercial_stage | Yes | seed or series_a |
+| cac, ltv | At Series A. Optional at Seed | Number |
 | as_of | No | Date as YYYY-MM-DD |
 
-A missing required value scores its component 0 and adds the Incomplete Data flag. When a startup name appears again, the row with the later `as_of` date replaces the older one.
+No value is guessed for a missing required field. The score shows as a range: the low end counts the blank component as 0, the high end gives it full points. Ranking and filters use the low end, so a blank never beats an honest answer. The Needs Data warning names the fields to ask the startup for. The loader rejects a file whose row has a blank name, an `as_of` date in the future, a number that is not finite (such as `nan` or `inf`), or a number out of range: money, CAC and LTV below 0, gross margin outside -100 to 100, MoM growth outside -100 to 1000, YoY growth outside -100 to 10000. The error names the file line. When a startup name appears again, the fields the new row fills in replace the stored ones, and blank cells keep the stored values. A row with an older `as_of` date than the stored one is skipped. Old stage names still load: `pre_revenue` and `pilot` read as `seed`, `scaling` and `Series A` read as `series_a`.
 
 ## Storage
 
@@ -74,7 +74,7 @@ The app stores data in SQLite at `data/radar.db`. Git ignores this file.
 | `app/db.py` | SQLite storage |
 | `app/simulator.py` | Monthly cash projection. It reuses the scoring module's burn formula |
 | `scoring/` | Scoring module: inputs, derived metrics, component scores, red flags, and the knockout cap |
-| `scoring/configs/scoring_v2.json` | Sector weights, pre-revenue weights, floors, targets and excellent levels, flag thresholds, and cap values |
+| `scoring/configs/scoring_v3.json` | Sector weights, floors, targets and excellent levels, flag thresholds, and cap values |
 | `data/seed/` | Seed CSV files, one per sector |
 | `tests/` | Pytest tests for the scoring module |
 | `docs/` | Design documents |

@@ -12,6 +12,7 @@ htmlcov/
 # Local SQLite database. The app rebuilds it from data/seed on first run.
 data/*.db
 data/*.db-journal
+data/scores.md
 
 # Streamlit secrets, such as a future Postgres URL
 .streamlit/secrets.toml

@@ -1,6 +1,6 @@
 # Startup Deal & Runway Radar: scoring module design
 
-As of 2026-12-15, config version v2
+As of 2026-12-15, config version v3
 
 ## Summary
 
@@ -17,7 +17,7 @@ The scoring module scores each startup from 0 to 100 with sector-specific weight
 ```mermaid
 flowchart TD
     A["Startup inputs<br/>Raw metrics, monthly opex"] --> B["Derived metrics<br/>Gross profit, net burn, runway, burn multiple"]
-    B --> C["Component scores<br/>6 sub-scores times sector weights"]
+    B --> C["Component scores<br/>5 sub-scores times sector weights"]
     B --> F["Red-flag rules<br/>Critical, warning, info"]
     K["Versioned config<br/>Weights, floors, rules, cap"] --> C
     K --> F
@@ -45,10 +45,10 @@ Users enter raw metrics only. The module recomputes scores, flags, and derived v
 | monthly_opex | number per month | Burn |
 | ip_status | none, proprietary_tech, patent_pending, or patent_granted | Moat |
 | capex_next_12m | number | High Capex flag |
-| commercial_stage | pre_revenue, pilot, or scaling | Stage score before revenue, Unproven Scale flag |
-| cac, ltv | number, optional | Traction, unit economics flag |
+| commercial_stage | seed or series_a | Whether LTV/CAC counts in traction, unit economics and capex flags |
+| cac, ltv | number, required at Series A, optional at Seed | Traction at Series A, unit economics flags |
 
-Every input except cac, ltv, and description is required. A pre-revenue startup (monthly_revenue = 0) does not need gross_margin, revenue_growth_mom, or revenue_growth_yoy.
+Every input except description is required. cac and ltv are required only at Series A. A startup with no revenue (monthly_revenue = 0) does not need gross_margin, revenue_growth_mom, or revenue_growth_yoy, because they count as 0.
 
 The module derives these values:
 
@@ -71,21 +71,12 @@ Each sector has its own weights, and each sector's weights sum to 100. These num
 | Revenue traction | 35 | 20 | 10 | 25 |
 | IP/asset moat | 0 | 15 | 40 | 0 |
 | Capital efficiency | 25 | 10 | 10 | 20 |
-| Stage | 0 | 0 | 0 | 0 |
 
-A pre-revenue startup (monthly_revenue = 0) has no margin, traction or burn multiple to score. It uses these weights instead:
-
-| Component | B2B SaaS | EV/Clean-Tech | Deep-Tech/HW | Consumer/Food |
-| --- | --- | --- | --- | --- |
-| Runway | 50 | 45 | 35 | 50 |
-| IP/asset moat | 0 | 30 | 50 | 0 |
-| Stage | 50 | 25 | 15 | 50 |
-
-Stage scores 0.3 for pre_revenue, 0.6 for pilot, and 1.0 for scaling. Gross margin, traction and capital efficiency show "Not scored before revenue".
+Seed and Series A startups use the same weights and are scored on every component. A startup with no revenue scores 0 on gross margin, on growth, and on capital efficiency.
 
 - B2B SaaS weights growth and efficiency highest. Software companies rarely hold patents, so IP gets no weight.
 - EV/Clean-Tech needs heavy capital, so runway and the path to a positive margin get the most weight.
-- Deep-Tech/HW startups are often pre-revenue with long build cycles, so IP and runway get the most weight.
+- Deep-Tech/HW startups often have no revenue and long build cycles, so IP and runway get the most weight.
 - Consumer/Food margins are thin, so gross margin gets the most weight and IP gets none.
 
 The total uses this formula:
@@ -121,14 +112,16 @@ Each cell lists floor, target, excellent. The excellent levels are starting poin
 
 These rules apply to all sectors:
 
-- Traction blends YoY growth (0.5), MoM growth (0.3) and LTV/CAC (0.2). LTV/CAC uses floor 1, target 3, excellent 5. When CAC or LTV is blank, YoY and MoM share its weight.
+- At Series A, traction blends YoY growth (0.5), MoM growth (0.3) and LTV/CAC (0.2). LTV/CAC uses floor 1, target 3, excellent 5. A blank CAC or LTV scores the LTV/CAC part 0 and adds the Needs Data flag. A CAC of 0 gives no ratio, so it scores 0 too.
+- At Seed, traction blends YoY growth and MoM growth only, and they share the LTV/CAC weight. CAC and LTV are optional and never change the score.
 - IP moat scores 0 for none, 0.4 for proprietary tech, 0.7 for patent pending, and 1.0 for patent granted.
 
 The module handles these edge cases:
 
 - A burn multiple with no revenue added over the year scores 0. A net burn of 0 or less scores full points.
-- A pre-revenue startup uses the pre-revenue weights above.
-- A component with a missing input is left out, and the other components scale up to 100. The Incomplete Data flag says how much of the weight was scored, for example "Scored on 65% of the weight". A startup could leave out a weak metric to raise its score, so read the flag alongside the score.
+- A startup with no revenue scores 0 on traction, whatever growth is entered.
+- The CSV loader and the form reject blank names, numbers that are not finite, and numbers out of range, so the scorer only sees valid input.
+- No value is guessed for a missing input. The score becomes a range. The low end, `capped_total`, counts the component as 0. The high end, `score_high`, gives it full points. Both go through the same knockout caps. Ranking uses the low end, so leaving out a weak metric never raises a startup's rank. The Needs Data flag names the missing fields and the share of the weight that was scored.
 
 ## Red flags and knockout cap
 
@@ -137,14 +130,15 @@ The module checks a rule list. Each rule has an id, a condition, a severity, and
 | Flag | Condition | Severity |
 | --- | --- | --- |
 | Runway < 6 Months | runway < 6 | Critical |
-| Negative Unit Economics | gross margin ≤ 0, or LTV/CAC < 1 when both are given | Critical |
-| High Capex / Unproven Scale | capex_next_12m > cash_on_hand and stage is not scaling | Critical |
+| Negative Unit Economics | gross margin ≤ 0, or LTV/CAC < 1 at Series A | Critical |
+| High Capex / Unproven Scale | capex_next_12m > cash_on_hand at Seed | Critical |
 | Runway Under 12 Months | 6 ≤ runway < 12 | Warning |
 | High Burn | burn multiple > 3, or net burn > 3 × revenue | Warning |
 | Low Gross Margin | gross margin below the sector floor | Warning |
 | No IP Moat | ip_status = none, only where IP has weight above 0 | Warning |
 | Stalled Growth | MoM growth ≤ 0 and revenue > 0 | Warning |
-| Incomplete Data | a required field is missing | Info |
+| Needs Data | a required field is missing | Warning |
+| Strong Unit Economics | LTV/CAC ≥ 3 at Seed. Never changes the score | Positive |
 
 The knockout cap works like this:
 
@@ -159,8 +153,8 @@ The score breakdown lists each component's raw value, the threshold applied, the
 
 A versioned config holds the weights. The app logs every new score with its inputs in the SQLite `score_log` table, and that log becomes the future ML training set. A startup gets a new row only when its inputs or the config version change.
 
-- One config file, `scoring/configs/scoring_v2.json`, holds the sector weights, pre-revenue weights, band levels, band curve, traction mix, IP and stage scores, flag thresholds, cap values, and a `version` id. The flag rules themselves are in code.
-- Any change to the config creates a new version. Old versions stay unchanged. `scoring_v1.json` is kept as a record. The v2 code does not read it.
+- One config file, `scoring/configs/scoring_v3.json`, holds the sector weights, band levels, band curve, traction mix, IP scores, flag thresholds, cap values, and a `version` id. The flag rules themselves are in code.
+- Any change to the config creates a new version. Old versions stay unchanged. `scoring_v1.json` and `scoring_v2.json` are kept as records. The v3 code does not read them.
 - Each score_log row holds the timestamp, startup name, sector, the config version, the raw total, the capped total, and the cap reason. It also holds three JSON columns: `inputs` for the input metrics, `components` for each component's value, sub-score and points, and `flags` for each flag's id, label, severity and message.
 - Outcomes come later. The three outcomes are raised next round, still operating, and shut down. They live in a separate `outcomes` table, one row per startup event, and become the ML labels. See [data_model_design.md](data_model_design.md).
 
@@ -179,4 +173,4 @@ ML replaces the hand-set weights only after enough labelled outcomes exist. The 
 - [ ] Should planned capex come out of the cash used for runway?
 - [ ] Should a startup with 1 month of runway be capped harder than one with 5.9 months?
 - [ ] Should several warnings together lower the score?
-- [ ] Should weights depend on commercial stage as well as sector?
+- [ ] Should weights differ between Seed and Series A as well as by sector?

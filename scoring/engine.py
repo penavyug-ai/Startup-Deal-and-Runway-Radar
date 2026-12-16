@@ -25,13 +25,13 @@ REQUIRED_FIELDS = (
 	"gross_margin",
 	"monthly_opex",
 	"ip_status",
-	"capex_next_12m",  # needed only by the High Capex flag, so a blank adds Incomplete Data but drops no component
+	"capex_next_12m",  # needed only by the High Capex flag, so a blank adds Needs Data but drops no component
 	"commercial_stage",
 )
 
-# Pre-revenue startups (monthly_revenue == 0) have no gross margin or growth, so those two are not required for them.
-PRE_REVENUE_EXEMPT = ("revenue_growth_mom", "revenue_growth_yoy", "gross_margin")
-PRE_REVENUE_REASON = "Not scored before revenue"
+# With no revenue, gross margin and growth are 0, not missing.
+NO_REVENUE_EXEMPT = ("revenue_growth_mom", "revenue_growth_yoy", "gross_margin")
+SERIES_A_FIELDS = ("cac", "ltv")
 
 COMPONENT_INPUTS: dict[Component, tuple[str, ...]] = {
 	Component.GROSS_MARGIN: ("monthly_revenue", "gross_margin"),
@@ -39,7 +39,6 @@ COMPONENT_INPUTS: dict[Component, tuple[str, ...]] = {
 	Component.TRACTION: ("monthly_revenue", "revenue_growth_yoy", "revenue_growth_mom"),
 	Component.IP_MOAT: ("ip_status",),
 	Component.CAPITAL_EFFICIENCY: ("monthly_revenue", "revenue_growth_yoy", "gross_margin", "monthly_opex"),
-	Component.STAGE: ("commercial_stage",),
 }
 
 TRACTION_PARTS = {"growth_yoy": "YoY", "growth_mom": "MoM", "ltv_to_cac": "LTV/CAC"}
@@ -95,8 +94,16 @@ def _missing_inputs(component: Component, missing: tuple[str, ...]) -> list[str]
 
 
 def find_missing(s: StartupInput) -> tuple[str, ...]:
-	exempt = PRE_REVENUE_EXEMPT if s.monthly_revenue == 0 else ()
-	return tuple(f for f in REQUIRED_FIELDS if f not in exempt and getattr(s, f) is None)
+	exempt = NO_REVENUE_EXEMPT if s.monthly_revenue == 0 else ()
+	required = REQUIRED_FIELDS + (SERIES_A_FIELDS if s.commercial_stage == Stage.SERIES_A else ())
+	return tuple(f for f in required if f not in exempt and getattr(s, f) is None)
+
+
+def ltv_to_cac(s: StartupInput) -> float | None:
+	"""LTV divided by CAC, or None when either is blank or CAC is 0 or less, since no real ratio exists then."""
+	if s.cac is None or s.ltv is None or s.cac <= 0:
+		return None
+	return s.ltv / s.cac
 
 
 def derive(s: StartupInput) -> Derived:
@@ -148,7 +155,7 @@ def _score_gross_margin(c: _Ctx) -> _Partial:
 	band = c.sector.gross_margin_pct
 	threshold = _band_text(band, "%")
 	if c.s.monthly_revenue == 0:
-		return _Partial(0.0, "Pre-revenue", threshold, PRE_REVENUE_REASON)
+		return _Partial(0.0, "No revenue", threshold, "No revenue yet, so no gross margin")
 	gm = c.s.gross_margin
 	sub = band.score(gm)
 	return _Partial(sub, f"{gm:g}%", threshold, _band_reason(band, sub))
@@ -171,19 +178,23 @@ def _score_traction(c: _Ctx) -> _Partial:
 		f"LTV/CAC {_band_text(c.cfg.ltv_to_cac)}"
 	)
 	if s.monthly_revenue == 0:
-		return _Partial(0.0, "Pre-revenue", threshold, PRE_REVENUE_REASON)
+		return _Partial(0.0, "No revenue", threshold, "No revenue yet, so no growth to score")
+	yoy, mom = s.revenue_growth_yoy or 0.0, s.revenue_growth_mom or 0.0
 	parts = {
-		"growth_yoy": (sector.growth_yoy_pct.score(s.revenue_growth_yoy), f"{s.revenue_growth_yoy:g}% YoY"),
-		"growth_mom": (sector.growth_mom_pct.score(s.revenue_growth_mom), f"{s.revenue_growth_mom:g}% MoM"),
+		"growth_yoy": (sector.growth_yoy_pct.score(yoy), f"{yoy:g}% YoY"),
+		"growth_mom": (sector.growth_mom_pct.score(mom), f"{mom:g}% MoM"),
 	}
-	if s.cac and s.ltv is not None:
-		ratio = s.ltv / s.cac
-		parts["ltv_to_cac"] = (c.cfg.ltv_to_cac.score(ratio), f"LTV/CAC {ratio:.2f}")
+	series_a = s.commercial_stage == Stage.SERIES_A
+	ratio = ltv_to_cac(s)
+	if series_a:
+		parts["ltv_to_cac"] = (0.0, "no LTV/CAC") if ratio is None else (c.cfg.ltv_to_cac.score(ratio), f"LTV/CAC {ratio:.2f}")
 	share_total = sum(mix[k] for k in parts)
 	sub = sum(mix[k] * part for k, (part, _) in parts.items()) / share_total if share_total else 0.0
 	reason = "Blend of " + ", ".join(f"{TRACTION_PARTS[k]} {part:.0%}" for k, (part, _) in parts.items())
-	if "ltv_to_cac" not in parts:
-		reason += ". No CAC or LTV, so YoY and MoM share its weight"
+	if series_a and ratio is None:
+		reason += ". Series A needs CAC above 0 and LTV, so LTV/CAC scores 0"
+	elif not series_a:
+		reason += ". LTV/CAC counts only at Series A, so YoY and MoM share its weight"
 	return _Partial(sub, ", ".join(text for _, text in parts.values()), threshold, reason)
 
 
@@ -199,8 +210,6 @@ def _score_ip_moat(c: _Ctx) -> _Partial:
 def _score_capital_efficiency(c: _Ctx) -> _Partial:
 	band = c.sector.burn_multiple
 	threshold = f"burn multiple {_band_text(band)}, lower is better"
-	if c.s.monthly_revenue == 0:
-		return _Partial(0.0, "Pre-revenue", threshold, PRE_REVENUE_REASON)
 	if c.d.net_burn <= 0:
 		return _Partial(1.0, "Not burning", threshold, "Not burning cash")
 	multiple = c.d.burn_multiple
@@ -210,33 +219,24 @@ def _score_capital_efficiency(c: _Ctx) -> _Partial:
 	return _Partial(sub, f"{multiple:.2f}", threshold, f"Burns {multiple:.2f} for each 1 of revenue added over the year")
 
 
-def _score_stage(c: _Ctx) -> _Partial:
-	stage = c.s.commercial_stage
-	sub = c.cfg.stage_scores[stage]
-	label = stage.value.replace("_", " ")
-	threshold = ", ".join(f"{k.value.replace('_', ' ')} {v:g}" for k, v in c.cfg.stage_scores.items())
-	reason = f"{label.capitalize()} stage scores {sub:g}" if c.weights[Component.STAGE] else "Scored only before revenue"
-	return _Partial(sub, label, threshold, reason)
-
-
 SCORERS: dict[Component, Callable[[_Ctx], _Partial]] = {
 	Component.GROSS_MARGIN: _score_gross_margin,
 	Component.RUNWAY: _score_runway,
 	Component.TRACTION: _score_traction,
 	Component.IP_MOAT: _score_ip_moat,
 	Component.CAPITAL_EFFICIENCY: _score_capital_efficiency,
-	Component.STAGE: _score_stage,
 }
 
 
-def _score_component(component: Component, c: _Ctx, weight: float, scored_weight: float) -> tuple[ComponentScore, float]:
-	"""weight is this component's weight. scored_weight is the sum over components whose inputs are all present."""
+def _score_component(component: Component, c: _Ctx, weight: float, total_weight: float) -> tuple[ComponentScore, float]:
+	"""weight is this component's weight, total_weight the sum of all weights. A component with a missing input
+	scores 0 points of its max_points: the low end of the score range. The high end gives it every point."""
+	max_points = weight / total_weight * 100 if total_weight else 0.0
 	gaps = _missing_inputs(component, c.missing)
 	if gaps:
-		reason = f"Missing input: {', '.join(gaps)}. Left out, so the other components share its weight"
-		return ComponentScore(component, "Missing", "", 0.0, 0.0, 0.0, reason), 0.0
+		reason = f"Missing input: {', '.join(gaps)}. Counts 0 in the low end of the score range and full points in the high end"
+		return ComponentScore(component, "Missing", "", 0.0, 0.0, round(max_points, 2), reason), 0.0
 	part = SCORERS[component](c)
-	max_points = weight / scored_weight * 100 if scored_weight else 0.0
 	points = max_points * part.subscore
 	score = ComponentScore(
 		component=component,
@@ -273,8 +273,16 @@ def _negative_unit_economics(c: _Ctx) -> str | None:
 	# Skip only true pre-revenue (0). A blank revenue still gets checked.
 	if s.monthly_revenue != 0 and s.gross_margin is not None and s.gross_margin <= 0:
 		return f"Gross margin is {s.gross_margin:g}%, so each sale loses money."
-	if s.cac and s.ltv is not None and s.ltv / s.cac < min_ratio:
-		return f"LTV/CAC is {s.ltv / s.cac:.2f}, under {min_ratio:g}."
+	ratio = ltv_to_cac(s)
+	if s.commercial_stage == Stage.SERIES_A and ratio is not None and ratio < min_ratio:
+		return f"LTV/CAC is {ratio:.2f}, under {min_ratio:g}."
+	return None
+
+
+def _strong_unit_economics(c: _Ctx) -> str | None:
+	ratio, target = ltv_to_cac(c.s), c.cfg.ltv_to_cac.target
+	if c.s.commercial_stage == Stage.SEED and ratio is not None and ratio >= target:
+		return f"LTV/CAC is {ratio:.2f}, at or above the target of {target:g}. Shown only, not scored at Seed."
 	return None
 
 
@@ -282,11 +290,8 @@ def _high_capex_unproven(c: _Ctx) -> str | None:
 	s = c.s
 	if s.capex_next_12m is None or s.cash_on_hand is None or s.commercial_stage is None:
 		return None
-	if s.commercial_stage != Stage.SCALING and s.capex_next_12m > s.cash_on_hand:
-		return (
-			f"Needs {fmt_num(s.capex_next_12m)} capex in 12 months against {fmt_num(s.cash_on_hand)} cash, "
-			f"at {s.commercial_stage.value.replace('_', ' ')} stage."
-		)
+	if s.commercial_stage == Stage.SEED and s.capex_next_12m > s.cash_on_hand:
+		return f"Needs {fmt_num(s.capex_next_12m)} capex in 12 months against {fmt_num(s.cash_on_hand)} cash, at Seed stage."
 	return None
 
 
@@ -331,12 +336,15 @@ def _stalled_growth(c: _Ctx) -> str | None:
 	return None
 
 
-def _incomplete_data(c: _Ctx) -> str | None:
+def _needs_data(c: _Ctx) -> str | None:
 	if not c.missing:
 		return None
-	if c.scored_share >= 1:
-		return f"Missing: {', '.join(c.missing)}. No scored component needs them."
-	return f"Missing: {', '.join(c.missing)}. Scored on {c.scored_share:.0%} of the weight."
+	message = f"Ask the startup for: {', '.join(c.missing)}."
+	if any(f in SERIES_A_FIELDS for f in c.missing):
+		message += " Series A needs CAC and LTV, so LTV/CAC scores 0."
+	if c.scored_share < 1:
+		message += f" Only {c.scored_share:.0%} of the weight could be scored, so the score is a range until then."
+	return message
 
 
 FLAG_RULES: tuple[FlagRule, ...] = (
@@ -348,7 +356,8 @@ FLAG_RULES: tuple[FlagRule, ...] = (
 	FlagRule("low_gross_margin", Severity.WARNING, "Low Gross Margin", _low_gross_margin),
 	FlagRule("no_ip_moat", Severity.WARNING, "No IP Moat", _no_ip_moat),
 	FlagRule("stalled_growth", Severity.WARNING, "Stalled Growth", _stalled_growth),
-	FlagRule("incomplete_data", Severity.INFO, "Incomplete Data", _incomplete_data),
+	FlagRule("needs_data", Severity.WARNING, "Needs Data", _needs_data),
+	FlagRule("strong_unit_economics", Severity.POSITIVE, "Strong Unit Economics", _strong_unit_economics),
 )
 
 
@@ -393,13 +402,12 @@ def score_startup(
 ) -> ScoreResult:
 	"""Score one startup. `weights` overrides some or all of the sector's default weights for this call only.
 
-	Pre-revenue startups use the sector's pre_revenue_weights. Components with a missing input are left out,
-	and the rest are scaled back up to 100.
+	No value is guessed for a missing input. Its component counts 0 in capped_total, the low end used for ranking,
+	and full points in score_high, the high end. score_high is None when nothing is missing.
 	"""
 	cfg = config or load_config()
 	sector = cfg.sectors[startup.sector]
-	base = sector.pre_revenue_weights if startup.monthly_revenue == 0 else sector.weights
-	effective = resolve_weights(base, weights)
+	effective = resolve_weights(sector.weights, weights)
 	missing = find_missing(startup)
 	scored = {comp: w for comp, w in effective.items() if not _missing_inputs(comp, missing)}
 	total_weight, scored_weight = sum(effective.values()), sum(scored.values())
@@ -417,13 +425,15 @@ def score_startup(
 	components: list[ComponentScore] = []
 	raw = 0.0
 	for component in Component:
-		score, points = _score_component(component, ctx, effective[component], scored_weight)
+		score, points = _score_component(component, ctx, effective[component], total_weight)
 		components.append(score)
 		raw += points
 	raw_total = round(raw, 1)
 
 	flags = evaluate_flags(ctx)
 	capped_total, cap_reason = apply_cap(raw_total, flags, cfg.knockout_caps)
+	unknown = (total_weight - scored_weight) / total_weight * 100 if total_weight else 0.0
+	score_high = apply_cap(round(raw + unknown, 1), flags, cfg.knockout_caps)[0] if unknown else None
 
 	return ScoreResult(
 		startup_name=startup.name,
@@ -437,4 +447,5 @@ def score_startup(
 		raw_total=raw_total,
 		capped_total=capped_total,
 		cap_reason=cap_reason,
+		score_high=score_high,
 	)
